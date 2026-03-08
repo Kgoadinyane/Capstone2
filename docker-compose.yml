@@ -1,0 +1,109 @@
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# SENTINEL FRAUD DETECTION SYSTEM — Docker Compose
+# ═══════════════════════════════════════════════════════════════════════════════
+#
+# Services:
+#   1. zookeeper    — Kafka's coordination service
+#   2. kafka        — Message broker (receives raw transactions)
+#   3. model-trainer— Trains RandomForest ML model, outputs artifacts
+#   4. producer     — Simulates real-time transaction stream → Kafka
+#   5. flask-app    — Consumes Kafka, runs ML inference, serves dashboard
+#
+# Startup order: zookeeper → kafka → model-trainer → producer + flask-app
+# ═══════════════════════════════════════════════════════════════════════════════
+
+services:
+
+  # ─── 1. ZOOKEEPER ────────────────────────────────────────────────────────────
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: sentinel-zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    healthcheck:
+      test: ["CMD", "bash", "-c", "echo ruok | nc localhost 2181"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [sentinel-net]
+
+  # ─── 2. KAFKA BROKER ─────────────────────────────────────────────────────────
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: sentinel-kafka
+    depends_on:
+      zookeeper:
+        condition: service_healthy
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_LOG_RETENTION_HOURS: 1
+      KAFKA_LOG_SEGMENT_BYTES: 1073741824
+    ports:
+      - "9092:9092"
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:9092"]
+      interval: 15s
+      timeout: 10s
+      retries: 15
+    networks: [sentinel-net]
+
+  # ─── 3. ML MODEL TRAINER ─────────────────────────────────────────────────────
+  # Runs once: trains the RandomForest model and saves artifacts to shared volume
+  model-trainer:
+    build:
+      context: ./ml_model
+      dockerfile: Dockerfile
+    container_name: sentinel-model-trainer
+    volumes:
+      - model-artifacts:/app/model_artifacts
+    networks: [sentinel-net]
+
+  # ─── 4. KAFKA PRODUCER ───────────────────────────────────────────────────────
+  producer:
+    build:
+      context: ./kafka_producer
+      dockerfile: Dockerfile
+    container_name: sentinel-producer
+    environment:
+      KAFKA_BROKER: kafka:9092
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks: [sentinel-net]
+    restart: on-failure
+
+  # ─── 5. FLASK APP (Consumer + API + Dashboard) ───────────────────────────────
+  flask-app:
+    build:
+      context: ./flask_app
+      dockerfile: Dockerfile
+    container_name: sentinel-flask
+    environment:
+      KAFKA_BROKER: kafka:9092
+    ports:
+      - "5000:5000"
+    volumes:
+      - model-artifacts:/app/model_artifacts:ro   # read-only access to trained model
+    depends_on:
+      kafka:
+        condition: service_healthy
+      model-trainer:
+        condition: service_completed_successfully
+    networks: [sentinel-net]
+    restart: on-failure
+
+# ─── SHARED VOLUME (model artifacts: .pkl files, metadata.json) ───────────────
+volumes:
+  model-artifacts:
+
+# ─── NETWORK ──────────────────────────────────────────────────────────────────
+networks:
+  sentinel-net:
+    driver: bridge

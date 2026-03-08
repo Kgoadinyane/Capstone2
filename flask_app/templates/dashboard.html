@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Sentinel FDS — Real-Time Fraud Detection</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;700&family=Syne:wght@700;800&display=swap" rel="stylesheet"/>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  :root{
+    --bg:#060b14;--surface:#0d1117;--border:#1e2533;
+    --green:#4ade80;--yellow:#fbbf24;--red:#f87171;--blue:#60a5fa;--purple:#c084fc;
+    --text:#c9d1d9;--muted:#4b5563;--dim:#6b7280;
+  }
+  body{background:var(--bg);color:var(--text);font-family:'IBM Plex Mono',monospace;min-height:100vh}
+  ::-webkit-scrollbar{width:5px}::-webkit-scrollbar-track{background:var(--surface)}::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+
+  /* HEADER */
+  header{background:var(--surface);border-bottom:1px solid var(--border);padding:14px 28px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100}
+  .logo{display:flex;align-items:center;gap:14px}
+  .logo-icon{width:36px;height:36px;border-radius:8px;background:linear-gradient(135deg,#ef4444,#7c3aed);display:flex;align-items:center;justify-content:center;font-size:17px;box-shadow:0 0 16px #ef444455}
+  .logo-text{font-family:'Syne',sans-serif;font-size:17px;font-weight:800;color:#f0f6fc;letter-spacing:-0.02em}
+  .logo-text span{color:#ef4444}
+  .logo-sub{color:var(--muted);font-size:10px;letter-spacing:.15em}
+  .header-right{display:flex;align-items:center;gap:14px}
+  .live-badge{display:flex;align-items:center;gap:6px;color:var(--green);font-size:11px;padding:5px 10px;border:1px solid #16a34a33;border-radius:20px;background:#0d2e1a}
+  .live-dot{width:7px;height:7px;border-radius:50%;background:var(--green);animation:blink 1s infinite}
+  .model-badge{color:var(--purple);font-size:10px;padding:5px 10px;border:1px solid #7c3aed33;border-radius:20px;background:#1a0d2e}
+
+  /* STATS */
+  .stats-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;padding:20px 28px}
+  .stat-card{background:var(--surface);border-radius:10px;padding:16px 18px}
+  .stat-label{color:var(--muted);font-size:10px;letter-spacing:.1em;text-transform:uppercase;margin-bottom:8px}
+  .stat-value{font-size:26px;font-weight:800;line-height:1;margin-bottom:4px}
+  .stat-sub{color:var(--muted);font-size:10px}
+
+  /* MAIN LAYOUT */
+  .main{display:grid;grid-template-columns:1fr 340px;gap:14px;padding:0 28px 28px}
+  .panel{background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+  .panel-header{padding:11px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between}
+  .panel-title{font-size:11px;font-weight:700;letter-spacing:.1em}
+
+  /* TABLE */
+  .table-head,.table-row{display:grid;grid-template-columns:100px 130px 90px 130px 80px 130px 1fr;padding:8px 16px;gap:4px;font-size:11px}
+  .table-head{color:var(--muted);border-bottom:1px solid var(--border);letter-spacing:.08em;position:sticky;top:0;background:var(--surface)}
+  .table-row{border-bottom:1px solid #0a0f18;transition:background .15s;cursor:pointer;align-items:center}
+  .table-row:hover{background:var(--bg)}
+  .txn-feed{overflow-y:auto;max-height:calc(100vh - 380px)}
+
+  /* SCORE BAR */
+  .score-wrap{display:flex;align-items:center;gap:6px}
+  .score-bar-bg{flex:1;height:5px;background:#1e2533;border-radius:3px;overflow:hidden}
+  .score-bar-fill{height:100%;border-radius:3px;transition:width .4s}
+  .score-pct{font-size:11px;font-weight:700;min-width:32px;text-align:right}
+
+  /* BADGES */
+  .badge{padding:2px 7px;border-radius:4px;font-size:10px;font-weight:700;letter-spacing:.05em;white-space:nowrap}
+  .badge-approved{background:#0d2e1a;border:1px solid #16a34a;color:#4ade80}
+  .badge-flagged{background:#2d2000;border:1px solid #ca8a04;color:#fbbf24}
+  .badge-blocked{background:#2d0a0a;border:1px solid #dc2626;color:#f87171;animation:pulse-red 2s infinite}
+
+  /* ALERTS */
+  .alert-list{overflow-y:auto;max-height:calc(100vh - 280px)}
+  .alert-item{padding:12px 16px;border-bottom:1px solid #0a0f18;animation:slide-in .3s ease}
+  .alert-item-head{display:flex;justify-content:space-between;margin-bottom:4px}
+  .alert-name{color:#f0f6fc;font-size:12px;font-weight:600}
+  .alert-meta{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-bottom:6px}
+  .alert-signal{color:var(--yellow);font-size:11px;margin-top:2px}
+
+  /* DETAIL PANEL */
+  .detail-panel{border-top:1px solid var(--border);padding:14px 16px;background:var(--bg);animation:slide-in .2s ease}
+  .detail-title{color:var(--blue);font-size:11px;letter-spacing:.1em;margin-bottom:10px}
+  .detail-body{display:flex;justify-content:space-between;flex-wrap:wrap;gap:16px}
+  .signal-list{flex:1}
+  .signal-item{display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:11px}
+  .signal-rule{color:var(--yellow)}
+  .signal-detail{color:var(--dim)}
+  .signal-weight{color:#ef4444}
+  .score-big{font-size:36px;font-weight:800;font-family:'Syne',sans-serif;line-height:1}
+
+  /* LEGEND */
+  .legend{padding:12px 16px;border-top:1px solid var(--border)}
+  .legend-title{color:var(--muted);font-size:10px;letter-spacing:.1em;margin-bottom:8px}
+  .legend-item{display:flex;justify-content:space-between;font-size:11px;margin-bottom:4px}
+
+  /* MODEL INFO */
+  .model-info{padding:12px 16px;border-top:1px solid var(--border);font-size:10px;color:var(--muted);line-height:1.8}
+
+  @keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
+  @keyframes pulse-red{0%,100%{box-shadow:0 0 0 0 #ef444466}50%{box-shadow:0 0 0 6px #ef444400}}
+  @keyframes slide-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:translateY(0)}}
+  @keyframes count-up{from{opacity:.5}to{opacity:1}}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-icon">🛡</div>
+    <div>
+      <div class="logo-text">SENTINEL <span>FDS</span></div>
+      <div class="logo-sub">KAFKA · RANDOMFOREST · FLASK · DOCKER</div>
+    </div>
+  </div>
+  <div class="header-right">
+    <div class="model-badge" id="model-badge">⚙ Loading model...</div>
+    <div class="live-badge"><span class="live-dot"></span>LIVE STREAM</div>
+  </div>
+</header>
+
+<!-- STATS -->
+<div class="stats-grid">
+  <div class="stat-card" style="border:1px solid #60a5fa22">
+    <div class="stat-label">Total Transactions</div>
+    <div class="stat-value" id="stat-total" style="color:var(--blue)">0</div>
+    <div class="stat-sub" id="stat-amount">$0 processed</div>
+  </div>
+  <div class="stat-card" style="border:1px solid #4ade8022">
+    <div class="stat-label">Approved</div>
+    <div class="stat-value" id="stat-approved" style="color:var(--green)">0</div>
+    <div class="stat-sub" id="stat-pass-rate">0% pass rate</div>
+  </div>
+  <div class="stat-card" style="border:1px solid #fbbf2422">
+    <div class="stat-label">Flagged</div>
+    <div class="stat-value" id="stat-flagged" style="color:var(--yellow)">0</div>
+    <div class="stat-sub">Manual review</div>
+  </div>
+  <div class="stat-card" style="border:1px solid #f8717122">
+    <div class="stat-label">Blocked</div>
+    <div class="stat-value" id="stat-blocked" style="color:var(--red)">0</div>
+    <div class="stat-sub" id="stat-block-rate">0% block rate</div>
+  </div>
+  <div class="stat-card" style="border:1px solid #c084fc22">
+    <div class="stat-label">ML Fraud Rate</div>
+    <div class="stat-value" id="stat-fraud-rate" style="color:var(--purple)">0%</div>
+    <div class="stat-sub" id="stat-fraud-amount">$0 flagged value</div>
+  </div>
+</div>
+
+<!-- MAIN -->
+<div class="main">
+
+  <!-- Transaction Feed -->
+  <div class="panel">
+    <div class="panel-header">
+      <span class="panel-title" style="color:var(--blue)">◈ REAL-TIME TRANSACTION STREAM</span>
+      <span style="color:var(--muted);font-size:10px" id="txn-count">0 processed</span>
+    </div>
+    <div class="table-head">
+      <span>TXN ID</span><span>CARDHOLDER</span><span>AMOUNT</span>
+      <span>MERCHANT CAT</span><span>LOCATION</span><span>ML SCORE</span><span>DECISION</span>
+    </div>
+    <div class="txn-feed" id="txn-feed"></div>
+    <div id="detail-panel" style="display:none" class="detail-panel"></div>
+  </div>
+
+  <!-- Alerts + Info -->
+  <div style="display:flex;flex-direction:column;gap:14px">
+    <div class="panel" style="flex:1">
+      <div class="panel-header">
+        <span class="panel-title" style="color:var(--red)">⚡ ALERT QUEUE</span>
+        <span id="alert-count" style="background:#2d0a0a;border:1px solid #dc2626;color:#f87171;border-radius:50%;width:20px;height:20px;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700">0</span>
+      </div>
+      <div class="alert-list" id="alert-list">
+        <div style="text-align:center;padding:28px;color:var(--muted);font-size:12px">Awaiting alerts...</div>
+      </div>
+      <div class="legend">
+        <div class="legend-title">ML DECISION THRESHOLDS</div>
+        <div class="legend-item"><span style="color:var(--green)">● APPROVED</span><span style="color:var(--muted)">Prob 0.00–0.35</span></div>
+        <div class="legend-item"><span style="color:var(--yellow)">● FLAGGED</span><span style="color:var(--muted)">Prob 0.35–0.65</span></div>
+        <div class="legend-item"><span style="color:var(--red)">● BLOCKED</span><span style="color:var(--muted)">Prob 0.65–1.00</span></div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-header"><span class="panel-title" style="color:var(--purple)">🧠 MODEL INFO</span></div>
+      <div class="model-info" id="model-info">Loading...</div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const feed = document.getElementById('txn-feed');
+const alertList = document.getElementById('alert-list');
+let selectedId = null;
+let alertCount = 0;
+const MAX_ROWS = 60;
+
+// ── FETCH MODEL INFO ──────────────────────────────────────────────────────
+fetch('/api/model-info')
+  .then(r => r.json())
+  .then(d => {
+    document.getElementById('model-badge').textContent = `🧠 ${d.model_type} · AUC ${d.auc}`;
+    document.getElementById('model-info').innerHTML =
+      `Model: ${d.model_type}<br>` +
+      `ROC-AUC: <span style="color:#c084fc;font-weight:700">${d.auc}</span><br>` +
+      `Trees: ${d.n_estimators}<br>` +
+      `Features: ${d.features.length}<br>` +
+      `Top features: ${d.features.slice(0,4).join(', ')}`;
+  }).catch(() => {});
+
+// ── POLL STATS ────────────────────────────────────────────────────────────
+function refreshStats() {
+  fetch('/api/stats').then(r => r.json()).then(s => {
+    document.getElementById('stat-total').textContent = s.total.toLocaleString();
+    document.getElementById('stat-approved').textContent = s.approved.toLocaleString();
+    document.getElementById('stat-flagged').textContent = s.flagged.toLocaleString();
+    document.getElementById('stat-blocked').textContent = s.blocked.toLocaleString();
+    document.getElementById('stat-fraud-rate').textContent = s.fraud_rate + '%';
+    document.getElementById('stat-amount').textContent = '$' + (s.total_amount/1000).toFixed(1) + 'K processed';
+    document.getElementById('stat-pass-rate').textContent = s.total > 0 ? ((s.approved/s.total)*100).toFixed(1) + '% pass rate' : '0%';
+    document.getElementById('stat-block-rate').textContent = s.block_rate + '% block rate';
+    document.getElementById('stat-fraud-amount').textContent = '$' + (s.fraud_amount/1000).toFixed(1) + 'K flagged value';
+    document.getElementById('txn-count').textContent = s.total + ' processed';
+  }).catch(() => {});
+}
+setInterval(refreshStats, 2000);
+
+// ── SSE STREAM ────────────────────────────────────────────────────────────
+function scoreColor(prob) {
+  if (prob >= 0.65) return '#ef4444';
+  if (prob >= 0.35) return '#f59e0b';
+  return '#22c55e';
+}
+function badgeHtml(decision) {
+  const m = {
+    APPROVED: 'badge-approved', FLAGGED: 'badge-flagged', BLOCKED: 'badge-blocked'
+  };
+  const l = {APPROVED: '✓ APPROVED', FLAGGED: '⚠ FLAGGED', BLOCKED: '✕ BLOCKED'};
+  return `<span class="badge ${m[decision]}">${l[decision]}</span>`;
+}
+function truncate(s, n) { return s && s.length > n ? s.slice(0,n)+'…' : s; }
+
+function renderRow(txn) {
+  const prob = txn.fraud_probability || 0;
+  const pct = (prob * 100).toFixed(0);
+  const color = scoreColor(prob);
+  const borderColor = txn.decision === 'BLOCKED' ? '#ef4444' : txn.decision === 'FLAGGED' ? '#f59e0b' : 'transparent';
+  const txnShort = txn.transaction_id ? txn.transaction_id.slice(0,8) : '—';
+
+  const row = document.createElement('div');
+  row.className = 'table-row';
+  row.dataset.id = txn.transaction_id;
+  row.style.borderLeft = `3px solid ${borderColor}`;
+  if (txn.decision !== 'APPROVED') row.style.background = txn.decision === 'BLOCKED' ? '#100306' : '#0f0c00';
+  row.innerHTML = `
+    <span style="color:var(--blue);font-weight:600">${txnShort}</span>
+    <span>${txn.cardholder_name || '—'}</span>
+    <span style="color:#f0f6fc;font-weight:600">$${parseFloat(txn.amount||0).toFixed(2)}</span>
+    <span style="color:var(--dim)" title="${txn.merchant_category}">${truncate(txn.merchant_category,12)}</span>
+    <span style="color:var(--dim)">${(txn.location_city||'').slice(0,8)}</span>
+    <div class="score-wrap">
+      <div class="score-bar-bg"><div class="score-bar-fill" style="width:${pct}%;background:${color};box-shadow:0 0 4px ${color}"></div></div>
+      <span class="score-pct" style="color:${color}">${pct}%</span>
+    </div>
+    ${badgeHtml(txn.decision)}
+  `;
+  row.addEventListener('click', () => toggleDetail(txn, row));
+  return row;
+}
+
+function toggleDetail(txn, row) {
+  const panel = document.getElementById('detail-panel');
+  if (selectedId === txn.transaction_id) {
+    panel.style.display = 'none';
+    selectedId = null;
+    return;
+  }
+  selectedId = txn.transaction_id;
+  const prob = txn.fraud_probability || 0;
+  const color = scoreColor(prob);
+  const sigs = (txn.signals || []).map(s =>
+    `<div class="signal-item"><span class="signal-rule">▸ ${s.rule}</span><span class="signal-detail">${s.detail}</span></div>`
+  ).join('') || '<div style="color:var(--green);font-size:12px">✓ No anomalies detected</div>';
+  panel.innerHTML = `
+    <div class="detail-title">◈ ML ANALYSIS: ${txn.transaction_id} — ${txn.cardholder_name}</div>
+    <div class="detail-body">
+      <div class="signal-list">${sigs}</div>
+      <div style="text-align:right">
+        <div style="color:var(--muted);font-size:10px;margin-bottom:4px">FRAUD PROBABILITY</div>
+        <div class="score-big" style="color:${color}">${(prob*100).toFixed(1)}<span style="font-size:14px;color:var(--muted)">/100</span></div>
+        ${badgeHtml(txn.decision)}
+      </div>
+    </div>
+  `;
+  panel.style.display = 'block';
+}
+
+function addAlert(txn) {
+  if (alertList.querySelector('.alert-placeholder')) alertList.innerHTML = '';
+  alertCount++;
+  document.getElementById('alert-count').textContent = Math.min(alertCount, 99);
+  const prob = txn.fraud_probability || 0;
+  const color = scoreColor(prob);
+  const borderColor = txn.decision === 'BLOCKED' ? '#ef4444' : '#f59e0b';
+  const bg = txn.decision === 'BLOCKED' ? '#160308' : '#1a1200';
+  const signal = txn.signals && txn.signals[0] ? txn.signals[0].rule : 'Anomaly detected';
+  const item = document.createElement('div');
+  item.className = 'alert-item';
+  item.style.borderLeft = `3px solid ${borderColor}`;
+  item.style.background = bg;
+  item.innerHTML = `
+    <div class="alert-item-head">
+      <span class="alert-name">${txn.cardholder_name}</span>
+      ${badgeHtml(txn.decision)}
+    </div>
+    <div class="alert-meta">
+      <span>${(txn.transaction_id||'').slice(0,8)}</span>
+      <span style="color:#f0f6fc;font-weight:700">$${parseFloat(txn.amount||0).toFixed(2)}</span>
+    </div>
+    <div class="alert-signal">▸ ${signal}</div>
+    <div class="score-wrap" style="margin-top:6px">
+      <div class="score-bar-bg"><div class="score-bar-fill" style="width:${(prob*100).toFixed(0)}%;background:${color};box-shadow:0 0 4px ${color}"></div></div>
+      <span class="score-pct" style="color:${color}">${(prob*100).toFixed(0)}%</span>
+    </div>
+  `;
+  alertList.prepend(item);
+  // Keep max 30 alerts
+  while (alertList.children.length > 30) alertList.removeChild(alertList.lastChild);
+}
+
+// Connect to SSE
+const evtSource = new EventSource('/stream');
+evtSource.onmessage = (e) => {
+  const txn = JSON.parse(e.data);
+  if (txn.type === 'connected') return;
+
+  const row = renderRow(txn);
+  feed.prepend(row);
+  while (feed.children.length > MAX_ROWS) feed.removeChild(feed.lastChild);
+
+  if (txn.decision !== 'APPROVED') addAlert(txn);
+};
+evtSource.onerror = () => {
+  console.warn('SSE disconnected, retrying...');
+};
+</script>
+</body>
+</html>
