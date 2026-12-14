@@ -1,30 +1,6 @@
-# 🛡️ Sentinel FDS — Real-Time Fraud Detection System
+# Sentinel FDS — Real-Time Fraud Detection System
 
 A production-grade fraud detection pipeline using **Kafka**, **RandomForest ML**, **Flask**, and **Docker**.
-
-## Architecture
-
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                         DOCKER NETWORK (sentinel-net)               │
-│                                                                     │
-│  ┌──────────────┐    ┌──────────────┐    ┌────────────────────────┐│
-│  │  ZooKeeper   │───▶│    Kafka     │◀───│   Producer Service     ││
-│  │  (coord)     │    │  (broker)    │    │ (simulates txn stream) ││
-│  └──────────────┘    └──────┬───────┘    └────────────────────────┘│
-│                             │ topic: transactions                   │
-│                      ┌──────▼───────┐    ┌────────────────────────┐│
-│                      │  Flask App   │    │   Model Trainer        ││
-│                      │  - Consumer  │    │ (RandomForest .pkl)    ││
-│                      │  - ML Infer  │    └──────────┬─────────────┘│
-│                      │  - REST API  │               │ shared volume │
-│                      │  - SSE       │◀──────────────┘              │
-│                      └──────┬───────┘                              │
-│                             │ :5000                                 │
-└─────────────────────────────┼───────────────────────────────────────┘
-                              ▼
-                     Browser Dashboard
-```
 
 ## Services
 
